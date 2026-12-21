@@ -22,8 +22,8 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
   <key>CFBundleIdentifier</key><string>app.deploybar.mac</string>
   <key>CFBundleName</key><string>DeployBar</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.3</string>
-  <key>CFBundleVersion</key><string>4</string>
+  <key>CFBundleShortVersionString</key><string>0.1.4</string>
+  <key>CFBundleVersion</key><string>5</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>

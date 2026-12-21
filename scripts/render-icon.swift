@@ -41,29 +41,42 @@ func makeIcon(size: Int) -> CGImage {
     ctx.addPath(tile)
     ctx.strokePath()
 
-    // The ring is a deploy indicator; the gap and tip stay distinct at 16 px.
-    ctx.saveGState()
-    ctx.setLineCap(.round)
-    ctx.setLineWidth(59)
-    ctx.addArc(center: CGPoint(x: 512, y: 512), radius: 242,
-               startAngle: .pi * 0.18, endAngle: .pi * 1.89, clockwise: false)
-    ctx.replacePathWithStrokedPath()
-    ctx.clip()
-    ctx.drawLinearGradient(gradient(color(0.83, 0.71, 1.0), color(0.45, 0.76, 1.0)),
-                           start: CGPoint(x: 299, y: 744), end: CGPoint(x: 733, y: 267), options: [])
-    ctx.restoreGState()
+    // Match the shipping-box motif in the menu using original vector geometry.
+    func path(_ points: [CGPoint], closed: Bool = false) -> CGPath {
+        let shape = CGMutablePath()
+        shape.move(to: points[0])
+        points.dropFirst().forEach { shape.addLine(to: $0) }
+        if closed { shape.closeSubpath() }
+        return shape
+    }
+    let top = CGPoint(x: 512, y: 761)
+    let right = CGPoint(x: 744, y: 639)
+    let lowerRight = CGPoint(x: 744, y: 382)
+    let bottom = CGPoint(x: 512, y: 259)
+    let lowerLeft = CGPoint(x: 280, y: 382)
+    let left = CGPoint(x: 280, y: 639)
+    let join = CGPoint(x: 512, y: 520)
+    let outer = path([top, right, lowerRight, bottom, lowerLeft, left], closed: true)
 
-    // Up arrow centered in the status ring.
-    ctx.setStrokeColor(color(0.99, 0.97, 1.0))
-    ctx.setLineWidth(66)
-    ctx.setLineCap(.round)
+    ctx.setFillColor(color(0.73, 0.66, 1.0, 0.24))
+    ctx.addPath(path([top, right, join, left], closed: true))
+    ctx.fillPath()
+    ctx.setFillColor(color(0.32, 0.57, 1.0, 0.16))
+    ctx.addPath(path([join, right, lowerRight, bottom], closed: true))
+    ctx.fillPath()
+
     ctx.setLineJoin(.round)
-    ctx.move(to: CGPoint(x: 512, y: 396))
-    ctx.addLine(to: CGPoint(x: 512, y: 632))
+    ctx.setLineCap(.round)
+    ctx.setStrokeColor(color(0.99, 0.96, 1.0))
+    ctx.setLineWidth(43)
+    ctx.addPath(outer)
+    ctx.addPath(path([left, join, right]))
+    ctx.addPath(path([join, bottom]))
     ctx.strokePath()
-    ctx.move(to: CGPoint(x: 407, y: 525))
-    ctx.addLine(to: CGPoint(x: 512, y: 632))
-    ctx.addLine(to: CGPoint(x: 617, y: 525))
+
+    ctx.setStrokeColor(color(0.78, 0.78, 1.0))
+    ctx.setLineWidth(36)
+    ctx.addPath(path([CGPoint(x: 397, y: 700), CGPoint(x: 630, y: 580)]))
     ctx.strokePath()
 
     return ctx.makeImage()!
