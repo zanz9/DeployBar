@@ -1,26 +1,47 @@
-# DeployBar
+<p align="center">
+  <img src="assets/deploybar-icon.png" alt="DeployBar app icon" width="112">
+</p>
 
-<img src="assets/deploybar-icon.png" alt="Иконка DeployBar" width="112">
+<h1 align="center">DeployBar</h1>
 
-Меню macOS для мониторинга Coolify. macOS 14+, без отдельного сервера и внешних зависимостей.
+<p align="center">
+  Track your Coolify deployments from the macOS menu bar.
+</p>
+
+<p align="center">
+  <a href="https://github.com/zanz9/DeployBar/releases/download/v0.1.4/DeployBar-0.1.4-macos-arm64.dmg"><strong>Download v0.1.4 for Apple Silicon</strong></a>
+  · <a href="https://github.com/zanz9/DeployBar/releases/tag/v0.1.4">Release notes</a>
+  · <a href="README.ru.md">Русский</a>
+</p>
+
+## What it does
+
+- See the number of active deployments at a glance. Click the box in the menu bar for deployment status, app, project, and environment when available.
+- See up to 25 recent completed deployments across your apps.
+- Active deployments refresh about every 20 seconds while DeployBar is running, even with the popover closed. Deployment history refreshes when you open the popover, subject to a short cache, or refresh it manually.
+- Try demo mode without a Coolify server, or enable **Launch at login** in the app's settings.
+
+## Install and connect
+
+1. On **macOS 14 or later** with an **Apple Silicon** Mac, open the DMG and drag DeployBar into **Applications**.
+2. Open DeployBar and click its icon in the menu bar. It does not appear in the Dock.
+3. Enter your Coolify server's HTTPS URL and an API token with **read** permission for the resources you want to monitor.
+
+**Signing:** The downloadable app is ad hoc signed and not notarized by Apple. If macOS blocks the downloaded app, build it locally using the steps below. You do not need to disable macOS security protections.
+
+## Privacy
+
+The server address and token are empty on first launch. DeployBar uses read-only requests directly to your Coolify server and stores the token in macOS Keychain, scoped to that server. There is no separate DeployBar server.
+
+## Build from source
+
+On a Mac with the Xcode Command Line Tools and Swift installed:
 
 ```sh
+git clone https://github.com/zanz9/DeployBar.git
+cd DeployBar
 ./scripts/build-app.sh
 open dist/DeployBar.app
 ```
 
-## Скачать
-
-На странице **Releases** скачайте DMG, откройте его и перетащите DeployBar в Applications. Готовая сборка предназначена для Apple Silicon и macOS 14 или новее. Она подписана локально (ad hoc), но не нотарифицирована Apple: macOS может заблокировать запуск после скачивания. В этом случае можно собрать локально из исходников командой выше; отключать системную защиту не требуется.
-
-## Подключить
-
-Иконка появляется возле системных часов, без иконки в Dock. Открой DeployBar, укажи HTTPS-адрес панели и вставь API-токен Coolify с правом **read** и доступом к нужным ресурсам. Токен хранится в Keychain, отдельно для каждого адреса. На первом запуске поля пустые. Настройки и подключение не записывают ничего в Coolify.
-
-- Текущие деплои: GET /api/v1/deployments раз в 20 секунд.
-- Последние 25 завершённых: объединяет историю (до 10 на приложение) при открытии окна или по кнопке обновления. Параллельно не больше четырёх запросов истории. Проект и среда отображаются, если они доступны через API.
-- Сетевая ошибка не сбрасывает последний известный счётчик в ноль. Старые данные помечаются причиной ошибки в окне.
-- Coolify не отдаёт процент готовности. Для активного деплоя показывается неопределённая анимация.
-- «Посмотреть демо» показывает тестовые данные без сети. Для запуска в деморежиме из терминала: `open dist/DeployBar.app --args --demo`.
-- Автозапуск: ⚙️ → «Запускать при входе». Если macOS запросит разрешение, открой «Объекты входа» из DeployBar и разреши приложению запуск. Параметр выключен по умолчанию.
-- Упаковать локальный релиз: `./scripts/build-dmg.sh`.
+To package a DMG locally, run `./scripts/build-dmg.sh`. To try demo mode from Terminal, run `open dist/DeployBar.app --args --demo`.
