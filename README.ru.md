@@ -4,6 +4,8 @@
 
 **[Скачать v0.1.4 для Apple Silicon](https://github.com/zanz9/DeployBar/releases/download/v0.1.4/DeployBar-0.1.4-macos-arm64.dmg)** · [Релиз](https://github.com/zanz9/DeployBar/releases/tag/v0.1.4)
 
+<img src="assets/deploybar-demo.png" width="365" alt="DeployBar: один активный деплой и два завершённых в деморежиме">
+
 ## Установка
 
 1. На Mac с Apple Silicon и **macOS 14 или новее** откройте DMG и перетащите DeployBar в «Программы».

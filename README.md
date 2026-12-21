@@ -9,9 +9,17 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/zanz9/DeployBar/releases/download/v0.1.4/DeployBar-0.1.4-macos-arm64.dmg"><strong>Download v0.1.4 for Apple Silicon</strong></a>
+  <a href="https://github.com/zanz9/DeployBar/releases/download/v0.1.4/DeployBar-0.1.4-macos-arm64.dmg"><strong>↓ Download v0.1.4 (.dmg)</strong></a>
   · <a href="https://github.com/zanz9/DeployBar/releases/tag/v0.1.4">Release notes</a>
   · <a href="README.ru.md">Русский</a>
+</p>
+
+<p align="center"><sub>macOS 14+ · Apple Silicon</sub></p>
+
+<p align="center">
+  <img src="assets/deploybar-demo.png" width="365" alt="DeployBar in demo mode showing one active deployment and two recent deployments">
+  <br>
+  <sub>Demo mode uses sample data. No Coolify connection required.</sub>
 </p>
 
 ## What it does
@@ -19,7 +27,7 @@
 - See the number of active deployments at a glance. Click the box in the menu bar for deployment status, app, project, and environment when available.
 - See up to 25 recent completed deployments across your apps.
 - Active deployments refresh about every 20 seconds while DeployBar is running, even with the popover closed. Deployment history refreshes when you open the popover, subject to a short cache, or refresh it manually.
-- Try demo mode without a Coolify server, or enable **Launch at login** in the app's settings.
+- Try demo mode without a Coolify server, or enable launch at login in the app's settings.
 
 ## Install and connect
 
