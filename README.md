@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/zanz9/DeployBar/releases/download/v0.1.4/DeployBar-0.1.4-macos-arm64.dmg"><strong>↓ Download v0.1.4 (.dmg)</strong></a>
-  · <a href="https://github.com/zanz9/DeployBar/releases/tag/v0.1.4">Release notes</a>
+  <a href="https://github.com/zanz9/DeployBar/releases/download/v0.1.5/DeployBar-0.1.5-macos-arm64.dmg"><strong>Download</strong></a>
+  · <a href="https://github.com/zanz9/DeployBar/releases/tag/v0.1.5">Release notes</a>
   · <a href="README.ru.md">Русский</a>
 </p>
 
@@ -26,6 +26,7 @@
 
 - See the number of active deployments at a glance. Click the box in the menu bar for deployment status, app, project, and environment when available.
 - See up to 25 recent completed deployments across your apps.
+- Click a deployment card with an arrow to open that deployment in your default browser.
 - Active deployments refresh about every 20 seconds while DeployBar is running, even with the popover closed. Deployment history refreshes when you open the popover, subject to a short cache, or refresh it manually.
 - Try demo mode without a Coolify server, or enable launch at login in the app's settings.
 

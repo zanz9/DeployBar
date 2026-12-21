@@ -2,7 +2,7 @@
 
 Мониторинг деплоев Coolify из строки меню macOS. [English](README.md)
 
-**[Скачать v0.1.4 для Apple Silicon](https://github.com/zanz9/DeployBar/releases/download/v0.1.4/DeployBar-0.1.4-macos-arm64.dmg)** · [Релиз](https://github.com/zanz9/DeployBar/releases/tag/v0.1.4)
+**[Скачать](https://github.com/zanz9/DeployBar/releases/download/v0.1.5/DeployBar-0.1.5-macos-arm64.dmg)** · [Релиз](https://github.com/zanz9/DeployBar/releases/tag/v0.1.5)
 
 <img src="assets/deploybar-demo.png" width="365" alt="DeployBar: один активный деплой и два завершённых в деморежиме">
 
@@ -17,6 +17,7 @@
 ## Что видно в меню
 
 - Счётчик активных деплоев и их статусы. Данные обновляются примерно каждые 20 секунд, пока приложение запущено, даже при закрытом меню.
+- Карточка со стрелкой открывает конкретный деплой в браузере.
 - До 25 последних завершённых деплоев. История обновляется при открытии меню с учётом короткого кеша или вручную.
 - Демо без подключения к серверу. Автозапуск можно включить в настройках приложения.
 

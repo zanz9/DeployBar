@@ -2,6 +2,8 @@ import Foundation
 
 struct Deployment: Decodable, Identifiable {
     let id: String
+    let deploymentUUID: String?
+    let deploymentPath: String?
     let applicationID: String?
     let applicationName: String?
     let serverName: String?
@@ -12,12 +14,15 @@ struct Deployment: Decodable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, deploymentUUID = "deployment_uuid", applicationID = "application_id"
         case applicationName = "application_name", serverName = "server_name", status
+        case deploymentPath = "deployment_url"
         case createdAt = "created_at", commitMessage = "commit_message"
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.flex(.deploymentUUID) ?? c.flex(.id) ?? {
+        deploymentUUID = c.flex(.deploymentUUID)
+        deploymentPath = c.flex(.deploymentPath)
+        id = try deploymentUUID ?? c.flex(.id) ?? {
             throw DecodingError.valueNotFound(String.self, .init(codingPath: decoder.codingPath, debugDescription: "Missing deployment identifier"))
         }()
         applicationID = c.flex(.applicationID)
@@ -26,6 +31,51 @@ struct Deployment: Decodable, Identifiable {
         status = c.flex(.status) ?? "unknown"
         createdAt = c.flex(.createdAt)
         commitMessage = c.flex(.commitMessage)
+    }
+
+    func dashboardURL(origin: URL, applicationUUID: String? = nil,
+                      environmentUUID: String? = nil, projectUUID: String? = nil) -> URL? {
+        guard let deploymentUUID, Self.isRouteID(deploymentUUID),
+              var base = URLComponents(url: origin, resolvingAgainstBaseURL: false),
+              base.scheme == "https", let host = base.host, base.user == nil, base.password == nil,
+              base.query == nil, base.fragment == nil else { return nil }
+        let prefix = base.percentEncodedPath
+        var route: [String]?
+        if let deploymentPath, let supplied = URLComponents(string: deploymentPath),
+           supplied.user == nil, supplied.password == nil, supplied.query == nil, supplied.fragment == nil {
+            let absolute = supplied.scheme == "https" && supplied.host?.lowercased() == host.lowercased()
+                && (supplied.port ?? 443) == (base.port ?? 443)
+            let relative = supplied.scheme == nil && supplied.host == nil && deploymentPath.hasPrefix("/")
+                && !deploymentPath.hasPrefix("//")
+            if absolute || relative {
+                let encodedPath = supplied.percentEncodedPath
+                if encodedPath.hasPrefix("/") {
+                    let appPath = !prefix.isEmpty && encodedPath.hasPrefix(prefix + "/")
+                        ? String(encodedPath.dropFirst(prefix.count)) : encodedPath
+                    let parts = appPath.dropFirst().split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+                    if parts.count == 8, parts[0] == "project", parts[2] == "environment",
+                       parts[4] == "application", parts[6] == "deployment", parts[7] == deploymentUUID,
+                       [parts[1], parts[3], parts[5]].allSatisfy(Self.isRouteID),
+                       applicationUUID.map({ $0 == parts[5] }) ?? true {
+                        route = parts
+                    }
+                }
+            }
+        }
+        if route == nil, let projectUUID, let environmentUUID, let applicationUUID,
+           [projectUUID, environmentUUID, applicationUUID].allSatisfy(Self.isRouteID) {
+            route = ["project", projectUUID, "environment", environmentUUID,
+                     "application", applicationUUID, "deployment", deploymentUUID]
+        }
+        guard let route else { return nil }
+        base.percentEncodedPath = prefix + "/" + route.joined(separator: "/")
+        return base.url
+    }
+
+    private static func isRouteID(_ value: String) -> Bool {
+        !value.isEmpty && value.utf8.allSatisfy {
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95
+        }
     }
 
     var canonicalStatus: String {
@@ -95,11 +145,13 @@ struct CoolifyProject: Decodable {
     let environments: [EnvironmentEntry]?
     struct EnvironmentEntry: Decodable {
         let id: String?
+        let uuid: String?
         let name: String?
-        enum CodingKeys: String, CodingKey { case id, name }
+        enum CodingKeys: String, CodingKey { case id, uuid, name }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             id = c.flex(.id)
+            uuid = c.flex(.uuid)
             name = c.flex(.name)
         }
     }

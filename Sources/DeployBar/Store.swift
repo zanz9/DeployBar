@@ -16,7 +16,13 @@ final class DeployStore: ObservableObject {
     private var generation = 0
     private var lastHistoryFetch: Date?
     private var contextExpires: Date?
-    private var environmentsByID: [String: [String]] = [:]
+    private struct EnvironmentContext {
+        let projectUUID: String
+        let environmentUUID: String?
+        let labels: [String]
+    }
+    @Published private var environmentsByID: [String: EnvironmentContext] = [:]
+    @Published private var appsByID: [String: CoolifyApplication] = [:]
     private var poller: Task<Void, Never>?
     private var client: CoolifyClient?
     private let defaults = UserDefaults.standard
@@ -80,7 +86,17 @@ final class DeployStore: ObservableObject {
         lastHistoryFetch = nil
         contextExpires = nil
         environmentsByID = [:]
+        appsByID = [:]
         isDemo = false
+    }
+
+    func dashboardURL(for deployment: Deployment) -> URL? {
+        guard !isDemo, let origin else { return nil }
+        let app = deployment.applicationID.flatMap { appsByID[$0] }
+        let environment = app?.environmentID.flatMap { environmentsByID[$0] }
+        return deployment.dashboardURL(origin: origin, applicationUUID: app?.uuid,
+                                       environmentUUID: environment?.environmentUUID,
+                                       projectUUID: environment?.projectUUID)
     }
 
     func refreshCurrent() async {
@@ -110,6 +126,8 @@ final class DeployStore: ObservableObject {
         do {
             let apps = try await client.applications()
             guard token == generation else { return }
+            appsByID = Dictionary(apps.compactMap { app in app.id.map { ($0, app) } },
+                                  uniquingKeysWith: { first, _ in first })
             if contextExpires.map({ $0 <= Date() }) ?? true {
                 let index = await Self.environmentIndex(client)
                 guard token == generation, !Task.isCancelled else { return }
@@ -119,7 +137,7 @@ final class DeployStore: ObservableObject {
             var context: [String: [String]] = [:]
             for app in apps {
                 guard let id = app.id else { continue }
-                let labels = environmentsByID[app.environmentID ?? ""] ?? [app.projectName, app.environmentName].compactMap { $0 }
+                let labels = environmentsByID[app.environmentID ?? ""]?.labels ?? [app.projectName, app.environmentName].compactMap { $0 }
                 if !labels.isEmpty { context[id] = labels }
             }
             metadata = context
@@ -149,26 +167,29 @@ final class DeployStore: ObservableObject {
         }
     }
 
-    private static func environmentIndex(_ client: CoolifyClient) async -> [String: [String]] {
+    private static func environmentIndex(_ client: CoolifyClient) async -> [String: EnvironmentContext] {
         guard let projects = try? await client.projects() else { return [:] }
-        var namespace: [String: [String]] = [:]
+        var namespace: [String: EnvironmentContext] = [:]
         for start in stride(from: 0, to: projects.count, by: 4) {
             if Task.isCancelled { break }
             let batch = Array(projects[start..<min(start + 4, projects.count)])
-            let values = await withTaskGroup(of: (String?, [CoolifyProject.EnvironmentEntry]).self) { group in
+            let values = await withTaskGroup(of: (CoolifyProject, [CoolifyProject.EnvironmentEntry]).self) { group in
                 for project in batch {
                     group.addTask {
-                        if let embedded = project.environments { return (project.name, embedded) }
-                        return (project.name, (try? await client.environments(in: project)) ?? [])
+                        if let embedded = project.environments { return (project, embedded) }
+                        return (project, (try? await client.environments(in: project)) ?? [])
                     }
                 }
-                var values: [(String?, [CoolifyProject.EnvironmentEntry])] = []
+                var values: [(CoolifyProject, [CoolifyProject.EnvironmentEntry])] = []
                 for await value in group { values.append(value) }
                 return values
             }
             for (project, entries) in values {
                 for entry in entries {
-                    if let id = entry.id { namespace[id] = [project, entry.name].compactMap { $0 } }
+                    if let id = entry.id {
+                        namespace[id] = EnvironmentContext(projectUUID: project.uuid, environmentUUID: entry.uuid,
+                                                           labels: [project.name, entry.name].compactMap { $0 })
+                    }
                 }
             }
         }

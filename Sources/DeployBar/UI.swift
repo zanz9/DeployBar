@@ -102,7 +102,21 @@ struct Popover: View {
         .frame(maxHeight: 430)
     }
 
+    @ViewBuilder
     private func row(_ deploy: Deployment, running: Bool) -> some View {
+        if let url = store.dashboardURL(for: deploy) {
+            Button { openURL(url) } label: {
+                deploymentCard(deploy, running: running, linked: true)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Открыть деплой в Coolify")
+        } else {
+            deploymentCard(deploy, running: running, linked: false)
+        }
+    }
+
+    private func deploymentCard(_ deploy: Deployment, running: Bool, linked: Bool) -> some View {
         let active = running && deploy.statusLabel != "В очереди"
         return HStack(alignment: .top, spacing: 9) {
             Group {
