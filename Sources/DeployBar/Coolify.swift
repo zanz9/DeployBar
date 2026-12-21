@@ -1,0 +1,185 @@
+import Foundation
+
+struct Deployment: Decodable, Identifiable {
+    let id: String
+    let applicationID: String?
+    let applicationName: String?
+    let serverName: String?
+    let status: String
+    let createdAt: String?
+    let commitMessage: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, deploymentUUID = "deployment_uuid", applicationID = "application_id"
+        case applicationName = "application_name", serverName = "server_name", status
+        case createdAt = "created_at", commitMessage = "commit_message"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.flex(.deploymentUUID) ?? c.flex(.id) ?? {
+            throw DecodingError.valueNotFound(String.self, .init(codingPath: decoder.codingPath, debugDescription: "Missing deployment identifier"))
+        }()
+        applicationID = c.flex(.applicationID)
+        applicationName = c.flex(.applicationName)
+        serverName = c.flex(.serverName)
+        status = c.flex(.status) ?? "unknown"
+        createdAt = c.flex(.createdAt)
+        commitMessage = c.flex(.commitMessage)
+    }
+
+    var canonicalStatus: String {
+        status.lowercased().split(whereSeparator: { $0 == "_" || $0 == "-" || $0.isWhitespace }).joined(separator: " ")
+    }
+    var active: Bool { ["queued", "pending", "in progress", "building", "running"].contains(canonicalStatus) }
+    var date: Date? {
+        guard let value = createdAt else { return nil }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions.insert(.withFractionalSeconds)
+        if let date = iso.date(from: value) { return date }
+        iso.formatOptions.remove(.withFractionalSeconds)
+        if let date = iso.date(from: value) { return date }
+        let sql = DateFormatter()
+        sql.locale = Locale(identifier: "en_US_POSIX")
+        sql.timeZone = TimeZone(secondsFromGMT: 0)
+        sql.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return sql.date(from: value)
+    }
+    var statusLabel: String {
+        switch canonicalStatus {
+        case "queued", "pending": return "В очереди"
+        case "in progress", "building", "running": return "В процессе"
+        case "finished", "success", "succeeded": return "Успешно"
+        case "failed", "error": return "Ошибка"
+        case "cancelled by user", "cancelled", "canceled": return "Отменён"
+        default: return status == "unknown" ? "Неизвестно" : status
+        }
+    }
+}
+
+private extension KeyedDecodingContainer {
+    func flex(_ key: Key) -> String? {
+        if let string = try? decode(String.self, forKey: key) { return string }
+        if let int = try? decode(Int.self, forKey: key) { return String(int) }
+        return nil
+    }
+}
+
+struct CoolifyApplication: Decodable {
+    let uuid: String
+    let id: String?
+    let name: String?
+    let environmentID: String?
+    let environmentName: String?
+    let projectName: String?
+
+    enum CodingKeys: String, CodingKey {
+        case uuid, id, name, environmentID = "environment_id", environmentName = "environment_name"
+        case projectName = "project_name"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        uuid = try c.decode(String.self, forKey: .uuid)
+        id = c.flex(.id)
+        name = c.flex(.name)
+        environmentID = c.flex(.environmentID)
+        environmentName = c.flex(.environmentName)
+        projectName = c.flex(.projectName)
+    }
+}
+
+struct CoolifyProject: Decodable {
+    let uuid: String
+    let name: String?
+    let environments: [EnvironmentEntry]?
+    struct EnvironmentEntry: Decodable {
+        let id: String?
+        let name: String?
+        enum CodingKeys: String, CodingKey { case id, name }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = c.flex(.id)
+            name = c.flex(.name)
+        }
+    }
+}
+
+enum CoolifyError: LocalizedError {
+    case badURL, response, http(Int), schema, noToken, keychain(Int32)
+    var errorDescription: String? {
+        switch self {
+        case .badURL: return "Укажи HTTPS-адрес панели Coolify."
+        case .response: return "Сервер вернул неизвестный ответ."
+        case .http(401): return "Coolify не принял токен. Проверь его в настройках."
+        case .http(403): return "Нет доступа. Проверь право read, команду и IP-настройки API."
+        case .http(404): return "API не найден. Проверь адрес панели и версию Coolify."
+        case .http(429): return "Coolify ограничил частоту запросов. Попробуем позже."
+        case .http(let code): return "Coolify вернул HTTP \(code)."
+        case .schema: return "Ответ не похож на API Coolify. Проверь адрес и версию панели."
+        case .noToken: return "Введи токен с правом read."
+        case .keychain(let status): return "Не удалось сохранить или прочитать токен в Keychain (\(status))."
+        }
+    }
+}
+
+final class RejectRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+struct CoolifyClient {
+    let origin: URL
+    let token: String
+    private static let session = URLSession(configuration: .ephemeral, delegate: RejectRedirects(), delegateQueue: nil)
+
+    static func validatedOrigin(_ address: String) throws -> URL {
+        let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var url = URLComponents(string: text), url.scheme?.lowercased() == "https",
+              let host = url.host, !host.isEmpty, url.user == nil, url.password == nil,
+              url.query == nil, url.fragment == nil else { throw CoolifyError.badURL }
+        url.scheme = "https"
+        while url.path.hasSuffix("/") { url.path.removeLast() }
+        if url.path.hasSuffix("/api/v1") { url.path.removeLast(7) }
+        guard let origin = url.url else { throw CoolifyError.badURL }
+        return origin
+    }
+
+    init(origin: URL, token: String) { self.origin = origin; self.token = token }
+
+    private func get<T: Decodable>(_ type: T.Type, segments: [String], query: [URLQueryItem] = []) async throws -> T {
+        var url = origin.appendingPathComponent("api").appendingPathComponent("v1")
+        for segment in segments { url.appendPathComponent(segment) }
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { throw CoolifyError.badURL }
+        if !query.isEmpty { parts.queryItems = query }
+        guard let endpoint = parts.url else { throw CoolifyError.badURL }
+        var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await Self.session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw CoolifyError.response }
+        guard (200..<300).contains(http.statusCode) else { throw CoolifyError.http(http.statusCode) }
+        do { return try JSONDecoder().decode(T.self, from: data) }
+        catch { throw CoolifyError.schema }
+    }
+
+    func current() async throws -> [Deployment] {
+        try await get([Deployment].self, segments: ["deployments"])
+    }
+    func applications() async throws -> [CoolifyApplication] {
+        try await get([CoolifyApplication].self, segments: ["applications"])
+    }
+    func projects() async throws -> [CoolifyProject] {
+        try await get([CoolifyProject].self, segments: ["projects"])
+    }
+    func environments(in project: CoolifyProject) async throws -> [CoolifyProject.EnvironmentEntry] {
+        try await get([CoolifyProject.EnvironmentEntry].self, segments: ["projects", project.uuid, "environments"])
+    }
+    func history(of app: CoolifyApplication) async throws -> [Deployment] {
+        try await get(HistoryEnvelope.self, segments: ["deployments", "applications", app.uuid],
+                      query: [URLQueryItem(name: "take", value: "10")]).deployments
+    }
+
+    struct HistoryEnvelope: Decodable { let deployments: [Deployment] }
+}
