@@ -23,6 +23,10 @@ hdiutil attach "$out" -readonly -nobrowse -mountpoint "$tmp/mount" -quiet
 mounted="$tmp/mount/DeployBar.app"
 [[ -L "$tmp/mount/Applications" ]]
 codesign --verify --strict "$mounted"
+icon=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIconFile' "$mounted/Contents/Info.plist")
+[[ "$icon" == "DeployBar.icns" && -s "$mounted/Contents/Resources/$icon" ]]
+iconutil -c iconset "$mounted/Contents/Resources/$icon" -o "$tmp/Verified.iconset"
+cp "$tmp/Verified.iconset/icon_256x256@2x.png" "$PWD/dist/DeployBar-icon-preview.png"
 "$mounted/Contents/MacOS/DeployBar" --self-test
 (cd dist && shasum -a 256 "$(basename "$out")" > "$(basename "$out").sha256")
 printf 'Verified release: %s\n' "$out"

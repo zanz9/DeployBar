@@ -5,7 +5,12 @@ swift build -c release "$@"
 products="$(swift build -c release --show-bin-path "$@")"
 "$products/DeployBar" --self-test
 bundle="${DEPLOYBAR_BUNDLE_PATH:-dist/DeployBar.app}"
-mkdir -p "$bundle/Contents/MacOS"
+mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+icons="$(mktemp -d)"
+trap 'rm -rf "$icons"' EXIT
+mkdir -p "$icons/DeployBar.iconset"
+swift scripts/render-icon.swift "$icons/DeployBar.iconset"
+iconutil -c icns "$icons/DeployBar.iconset" -o "$bundle/Contents/Resources/DeployBar.icns"
 install -m 755 "$products/DeployBar" "$bundle/Contents/MacOS/DeployBar"
 cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -13,11 +18,12 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key><string>DeployBar</string>
+  <key>CFBundleIconFile</key><string>DeployBar.icns</string>
   <key>CFBundleIdentifier</key><string>app.deploybar.mac</string>
   <key>CFBundleName</key><string>DeployBar</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.2</string>
-  <key>CFBundleVersion</key><string>3</string>
+  <key>CFBundleShortVersionString</key><string>0.1.3</string>
+  <key>CFBundleVersion</key><string>4</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
