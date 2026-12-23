@@ -2,7 +2,7 @@
 
 Мониторинг деплоев Coolify из строки меню macOS. [English](README.md)
 
-**[Скачать](https://github.com/zanz9/DeployBar/releases/download/v0.1.5/DeployBar-0.1.5-macos-arm64.dmg)** · [Релиз](https://github.com/zanz9/DeployBar/releases/tag/v0.1.5)
+**[Скачать](https://github.com/zanz9/DeployBar/releases/download/v0.1.6/DeployBar-0.1.6-macos-arm64.dmg)** · [Релиз](https://github.com/zanz9/DeployBar/releases/tag/v0.1.6)
 
 <img src="assets/deploybar-demo.png" width="365" alt="DeployBar: один активный деплой и два завершённых в деморежиме">
 

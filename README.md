@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/zanz9/DeployBar/releases/download/v0.1.5/DeployBar-0.1.5-macos-arm64.dmg"><strong>Download</strong></a>
-  · <a href="https://github.com/zanz9/DeployBar/releases/tag/v0.1.5">Release notes</a>
+  <a href="https://github.com/zanz9/DeployBar/releases/download/v0.1.6/DeployBar-0.1.6-macos-arm64.dmg"><strong>Download</strong></a>
+  · <a href="https://github.com/zanz9/DeployBar/releases/tag/v0.1.6">Release notes</a>
   · <a href="README.ru.md">Русский</a>
 </p>
 
