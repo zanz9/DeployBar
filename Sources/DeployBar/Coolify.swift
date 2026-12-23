@@ -1,12 +1,14 @@
 import Foundation
 
-struct Deployment: Decodable, Identifiable {
+struct Deployment: Decodable, Identifiable, Sendable {
     let id: String
     let deploymentUUID: String?
     let deploymentPath: String?
     let applicationID: String?
     let applicationName: String?
     let serverName: String?
+    let projectName: String?
+    let environmentName: String?
     let status: String
     let createdAt: String?
     let commitMessage: String?
@@ -14,6 +16,7 @@ struct Deployment: Decodable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, deploymentUUID = "deployment_uuid", applicationID = "application_id"
         case applicationName = "application_name", serverName = "server_name", status
+        case projectName = "project_name", environmentName = "environment_name"
         case deploymentPath = "deployment_url"
         case createdAt = "created_at", commitMessage = "commit_message"
     }
@@ -28,6 +31,8 @@ struct Deployment: Decodable, Identifiable {
         applicationID = c.flex(.applicationID)
         applicationName = c.flex(.applicationName)
         serverName = c.flex(.serverName)
+        projectName = c.flex(.projectName)
+        environmentName = c.flex(.environmentName)
         status = c.flex(.status) ?? "unknown"
         createdAt = c.flex(.createdAt)
         commitMessage = c.flex(.commitMessage)
@@ -115,7 +120,7 @@ private extension KeyedDecodingContainer {
     }
 }
 
-struct CoolifyApplication: Decodable {
+struct CoolifyApplication: Decodable, Sendable {
     let uuid: String
     let id: String?
     let name: String?
@@ -139,11 +144,11 @@ struct CoolifyApplication: Decodable {
     }
 }
 
-struct CoolifyProject: Decodable {
+struct CoolifyProject: Decodable, Sendable {
     let uuid: String
     let name: String?
     let environments: [EnvironmentEntry]?
-    struct EnvironmentEntry: Decodable {
+    struct EnvironmentEntry: Decodable, Sendable {
         let id: String?
         let uuid: String?
         let name: String?
@@ -181,7 +186,15 @@ final class RejectRedirects: NSObject, URLSessionTaskDelegate {
     }
 }
 
-struct CoolifyClient {
+protocol CoolifyServing: Sendable {
+    func current() async throws -> [Deployment]
+    func applications() async throws -> [CoolifyApplication]
+    func projects() async throws -> [CoolifyProject]
+    func environments(in project: CoolifyProject) async throws -> [CoolifyProject.EnvironmentEntry]
+    func history(of app: CoolifyApplication) async throws -> [Deployment]
+}
+
+struct CoolifyClient: CoolifyServing {
     let origin: URL
     let token: String
     private static let session = URLSession(configuration: .ephemeral, delegate: RejectRedirects(), delegateQueue: nil)

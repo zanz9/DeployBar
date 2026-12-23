@@ -45,7 +45,7 @@ struct Popover: View {
                 Text("DeployBar").font(.headline)
                 if store.isDemo { Text("ДЕМО").font(.caption2.bold()).foregroundStyle(.purple) }
                 Spacer()
-                Button { Task { await store.refreshCurrent(); await store.refreshHistory(force: true) } } label: {
+                Button { Task { await store.refreshAll() } } label: {
                     Image(systemName: "arrow.clockwise")
                 }.help("Обновить").disabled(store.isDemo || store.polling)
                 Button { local.settings.toggle() } label: {
@@ -71,12 +71,10 @@ struct Popover: View {
         }
         .padding(14)
         .frame(width: 365)
-        .task { await store.refreshCurrent(); await store.refreshHistory() }
     }
 
     private var overview: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
                 if let problem = store.problem {
                     Label(problem, systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(.orange)
@@ -86,7 +84,14 @@ struct Popover: View {
                     Text(store.polling ? "Проверяем Coolify…" : store.problem == nil ? "Нет активных деплоев" : "Текущий статус неизвестен")
                         .font(.callout).foregroundStyle(.secondary)
                 }
-                ForEach(store.current) { row($0, running: true) }
+                if !store.current.isEmpty {
+                    ScrollView {
+                        VStack(spacing: 8) {
+                            ForEach(store.current) { row($0, running: true) }
+                        }
+                    }
+                    .frame(maxHeight: 145)
+                }
                 Divider().padding(.vertical, 3)
                 HStack {
                     Text("Последние").font(.subheadline.bold())
@@ -96,10 +101,16 @@ struct Popover: View {
                 if store.history.isEmpty && !store.loadingHistory && store.historyProblem == nil {
                     Text("Завершённых деплоев пока нет").font(.callout).foregroundStyle(.secondary)
                 }
-                ForEach(store.history) { row($0, running: false) }
-            }.frame(maxWidth: .infinity, alignment: .leading)
+                if !store.history.isEmpty {
+                    ScrollView {
+                        VStack(spacing: 8) {
+                            ForEach(store.history) { row($0, running: false) }
+                        }
+                    }
+                    .frame(maxHeight: 220)
+                }
         }
-        .frame(maxHeight: 430)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -125,7 +136,7 @@ struct Popover: View {
             }.frame(width: 17, height: 17)
             VStack(alignment: .leading, spacing: 3) {
                 Text(deploy.applicationName ?? "Приложение").font(.callout.weight(.semibold)).lineLimit(1)
-                let context = store.metadata[deploy.applicationID ?? ""]?.joined(separator: " / ")
+                let context = store.deploymentContext(deploy)
                 if let context, !context.isEmpty { Text(context).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 if let server = deploy.serverName { Text(server).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 if !running, let commit = deploy.commitMessage, !commit.isEmpty {
@@ -163,7 +174,14 @@ struct Popover: View {
 }
 
 private final class FormState: ObservableObject {
-    @Published var address = ""
+    @Published var address = "" {
+        didSet {
+            // Never carry an existing secret to a different server.
+            if (try? CoolifyClient.validatedOrigin(oldValue)) != (try? CoolifyClient.validatedOrigin(address)) {
+                token = ""
+            }
+        }
+    }
     @Published var token = ""
     @Published var error: String?
     @Published var busy = false
@@ -202,6 +220,14 @@ private struct ConnectionForm: View {
             Text("Токен хранится в Keychain. Приложение не запускает и не отменяет деплои.")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .onAppear { form.address = store.origin?.absoluteString ?? "" }
+        .onAppear {
+            form.address = store.origin?.absoluteString ?? ""
+            form.token = store.savedToken(for: form.address) ?? ""
+        }
+        .onChange(of: form.address) { _, address in
+            if form.token.isEmpty {
+                form.token = store.savedToken(for: address) ?? ""
+            }
+        }
     }
 }

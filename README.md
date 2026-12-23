@@ -27,14 +27,14 @@
 - See the number of active deployments at a glance. Click the box in the menu bar for deployment status, app, project, and environment when available.
 - See up to 25 recent completed deployments across your apps.
 - Click a deployment card with an arrow to open that deployment in your default browser.
-- Active deployments refresh about every 20 seconds while DeployBar is running, even with the popover closed. Deployment history refreshes when you open the popover, subject to a short cache, or refresh it manually.
+- Active deployments and recent history refresh independently about every 20 seconds while DeployBar is running, even with the popover closed. History loads progressively and preserves the last successful results when individual apps fail.
 - Try demo mode without a Coolify server, or enable launch at login in the app's settings.
 
 ## Install and connect
 
 1. On **macOS 14 or later** with an **Apple Silicon** Mac, open the DMG and drag DeployBar into **Applications**.
 2. Open DeployBar and click its icon in the menu bar. It does not appear in the Dock.
-3. Enter your Coolify server's HTTPS URL and an API token with **read** permission for the resources you want to monitor.
+3. Enter your Coolify server's HTTPS URL and an API token with **read** permission for the resources you want to monitor. Saved tokens are masked and prefilled for the same server in settings.
 
 **Signing:** The downloadable app is ad hoc signed and not notarized by Apple. If macOS blocks the downloaded app, build it locally using the steps below. You do not need to disable macOS security protections.
 

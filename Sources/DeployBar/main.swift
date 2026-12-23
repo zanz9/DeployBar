@@ -3,6 +3,74 @@ import Foundation
 import ServiceManagement
 import Darwin
 
+// No network or saved credentials: this exercises the actual store/poller entry point.
+private actor PollingFixtureClient: CoolifyServing {
+    private var currentCalls = 0
+    private var firstAppCalls = 0
+    private var secondAppCalls = 0
+
+    private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+        try JSONDecoder().decode(type, from: Data(json.utf8))
+    }
+
+    func current() async throws -> [Deployment] {
+        currentCalls += 1
+        return currentCalls == 1 ? Fixtures.current : []
+    }
+    func applications() async throws -> [CoolifyApplication] {
+        try decode([CoolifyApplication].self, #"[{"id":1,"uuid":"app1","environment_id":7},{"id":2,"uuid":"app2","environment_id":8}]"#)
+    }
+    func projects() async throws -> [CoolifyProject] {
+        try decode([CoolifyProject].self, #"[{"uuid":"p1","name":"SWARM","environments":[{"id":7,"uuid":"dev","name":"development"},{"id":8,"uuid":"prod","name":"production"}]}]"#)
+    }
+    func environments(in project: CoolifyProject) async throws -> [CoolifyProject.EnvironmentEntry] { [] }
+    func history(of app: CoolifyApplication) async throws -> [Deployment] {
+        if app.uuid == "app1" {
+            firstAppCalls += 1
+            let call = firstAppCalls
+            try await Task.sleep(for: .milliseconds(140))
+            if call == 1 {
+                return try decode([Deployment].self, #"[{"deployment_uuid":"old-a","application_id":1,"status":"finished","created_at":"2026-12-21T08:00:00Z"}]"#)
+            }
+            return try decode([Deployment].self, #"[{"deployment_uuid":"demo-active","application_id":1,"status":"finished","created_at":"2026-12-21T09:00:00Z"}]"#)
+        }
+        secondAppCalls += 1
+        if secondAppCalls > 1 { throw CoolifyError.http(429) }
+        return try decode([Deployment].self, #"[{"deployment_uuid":"old-b","application_id":2,"status":"finished","created_at":"2026-12-21T07:00:00Z"}]"#)
+    }
+    func counts() -> (Int, Int, Int) { (currentCalls, firstAppCalls, secondAppCalls) }
+}
+
+@MainActor
+private func testBackgroundPolling() async throws {
+    let fake = PollingFixtureClient()
+    let store = DeployStore(client: fake, refreshInterval: .milliseconds(30))
+    store.start()
+    defer { store.stop() }
+    // While the slow app is still loading, the other app and project labels should be visible.
+    let deadline = Date().addingTimeInterval(2)
+    while Date() < deadline {
+        if store.loadingHistory, store.history.contains(where: { $0.id == "old-b" }),
+           store.metadata["1"] == ["SWARM", "development"] { break }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    precondition(store.history.contains { $0.id == "old-b" }, "History must appear progressively")
+    precondition(store.metadata["1"] == ["SWARM", "development"] && store.metadata["2"] == ["SWARM", "production"])
+    // No menu was opened. A current refresh must continue during the slower history sweep.
+    while Date() < deadline {
+        let counts = await fake.counts()
+        if counts.0 >= 3 && counts.1 >= 2 && store.history.contains(where: { $0.id == "demo-active" }) && store.historyProblem != nil { break }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    let counts = await fake.counts()
+    precondition(counts.0 >= 3 && counts.1 >= 2 && counts.2 >= 2)
+    precondition(store.history.map(\.id).contains("old-b"), "Failed app history must stay cached")
+    precondition(store.history.map(\.id).contains("demo-active"), "Finished deploy must appear in history")
+    precondition(store.current.isEmpty)
+    precondition(store.historyProblem != nil)
+    print("PASS: independent background history/current polling, progressive history, cached failures and project/environment")
+}
+
 if CommandLine.arguments.contains("--self-test") {
     do {
         let current = Fixtures.current
@@ -55,6 +123,7 @@ if CommandLine.arguments.contains("--self-test") {
         let env = try JSONDecoder().decode(CoolifyProject.EnvironmentEntry.self,
                                           from: Data(#"{"id":42,"uuid":"env1","name":"Production"}"#.utf8))
         precondition(env.id == "42" && env.uuid == "env1")
+        try await testBackgroundPolling()
         print("PASS: API fixtures, history, statuses, HTTPS validation and deployment dashboard links")
         exit(0)
     } catch {

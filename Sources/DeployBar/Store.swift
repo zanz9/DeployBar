@@ -14,7 +14,7 @@ final class DeployStore: ObservableObject {
     @Published private(set) var polling = false
     @Published private(set) var loadingHistory = false
     private var generation = 0
-    private var lastHistoryFetch: Date?
+    private var historyByApp: [String: [Deployment]] = [:]
     private var contextExpires: Date?
     private struct EnvironmentContext {
         let projectUUID: String
@@ -24,10 +24,17 @@ final class DeployStore: ObservableObject {
     @Published private var environmentsByID: [String: EnvironmentContext] = [:]
     @Published private var appsByID: [String: CoolifyApplication] = [:]
     private var poller: Task<Void, Never>?
-    private var client: CoolifyClient?
+    private var historyPoller: Task<Void, Never>?
+    private var client: (any CoolifyServing)?
+    private let refreshInterval: Duration
     private let defaults = UserDefaults.standard
 
-    init() {
+    init(client injected: (any CoolifyServing)? = nil, refreshInterval: Duration = .seconds(20)) {
+        self.refreshInterval = refreshInterval
+        if let injected {
+            client = injected
+            return
+        }
         guard let address = defaults.string(forKey: "panelOrigin"),
               let saved = try? CoolifyClient.validatedOrigin(address) else { return }
         origin = saved
@@ -38,13 +45,42 @@ final class DeployStore: ObservableObject {
     }
 
     func start() {
-        guard poller == nil else { return }
+        guard poller == nil, historyPoller == nil else { return }
+        let interval = refreshInterval
         poller = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refreshCurrent()
-                try? await Task.sleep(for: .seconds(20))
+                try? await Task.sleep(for: interval)
             }
         }
+        // Independent loop: slow history must never delay the current-deployment counter.
+        // The loop belongs to the store, not the popover's cancellable view task.
+        historyPoller = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refreshHistory()
+                try? await Task.sleep(for: interval)
+            }
+        }
+    }
+
+    func stop() {
+        poller?.cancel()
+        historyPoller?.cancel()
+        poller = nil
+        historyPoller = nil
+    }
+
+    func refreshAll() async {
+        async let active: Void = refreshCurrent()
+        async let recent: Void = refreshHistory()
+        _ = await (active, recent)
+    }
+
+    // The secure field is populated only for the exact saved HTTPS origin.
+    func savedToken(for address: String) -> String? {
+        guard let server = try? CoolifyClient.validatedOrigin(address),
+              server == origin else { return nil }
+        return try? Keychain.read(server)
     }
 
     func connect(address: String, token: String) async throws {
@@ -61,7 +97,7 @@ final class DeployStore: ObservableObject {
         client = candidate
         current = Self.unique(seed)
         lastUpdated = Date()
-        await refreshHistory()
+        Task { await refreshHistory() }
     }
 
     func enableDemo() {
@@ -83,7 +119,7 @@ final class DeployStore: ObservableObject {
         historyProblem = nil
         polling = false
         loadingHistory = false
-        lastHistoryFetch = nil
+        historyByApp = [:]
         contextExpires = nil
         environmentsByID = [:]
         appsByID = [:]
@@ -107,8 +143,8 @@ final class DeployStore: ObservableObject {
         do {
             let rows = try await client.current()
             guard token == generation else { return }
-            if Set(rows.map(\.id)) != Set(current.map(\.id)) { lastHistoryFetch = nil }
             current = Self.unique(rows)
+            publishHistory()
             problem = nil
             lastUpdated = Date()
         } catch {
@@ -117,58 +153,97 @@ final class DeployStore: ObservableObject {
         }
     }
 
-    func refreshHistory(force: Bool = false) async {
+    func refreshHistory() async {
         guard !isDemo, let client, !loadingHistory else { return }
-        if !force, let lastHistoryFetch, Date().timeIntervalSince(lastHistoryFetch) < 45 { return }
         let token = generation
         loadingHistory = true
         defer { if token == generation { loadingHistory = false } }
         do {
             let apps = try await client.applications()
-            guard token == generation else { return }
+            guard token == generation, !Task.isCancelled else { return }
             appsByID = Dictionary(apps.compactMap { app in app.id.map { ($0, app) } },
                                   uniquingKeysWith: { first, _ in first })
-            if contextExpires.map({ $0 <= Date() }) ?? true {
-                let index = await Self.environmentIndex(client)
-                guard token == generation, !Task.isCancelled else { return }
-                environmentsByID = index
-                contextExpires = Date().addingTimeInterval(300)
+            // Project lookup runs concurrently, and existing labels are retained while refreshing.
+            updateMetadata(apps)
+            async let context: Void = refreshContext(client, apps: apps, generation: token)
+
+            let appIDs = Set(apps.map(\.uuid))
+            historyByApp = historyByApp.filter { appIDs.contains($0.key) }
+            publishHistory()
+            // Prioritize apps with currently running deployments, then most recently active apps.
+            let activeIDs = Set(current.compactMap(\.applicationID))
+            let ordered = apps.sorted {
+                let left = $0.id.map { activeIDs.contains($0) } ?? false
+                let right = $1.id.map { activeIDs.contains($0) } ?? false
+                if left != right { return left }
+                let l = historyByApp[$0.uuid]?.first?.date ?? .distantPast
+                let r = historyByApp[$1.uuid]?.first?.date ?? .distantPast
+                return l == r ? $0.uuid < $1.uuid : l > r
             }
-            var context: [String: [String]] = [:]
-            for app in apps {
-                guard let id = app.id else { continue }
-                let labels = environmentsByID[app.environmentID ?? ""]?.labels ?? [app.projectName, app.environmentName].compactMap { $0 }
-                if !labels.isEmpty { context[id] = labels }
-            }
-            metadata = context
-            var accumulated: [Deployment] = []
             var failures = 0
-            for start in stride(from: 0, to: apps.count, by: 4) {
-                let batch = Array(apps[start..<min(start + 4, apps.count)])
-                let output = await withTaskGroup(of: [Deployment]?.self) { group in
-                    for app in batch { group.addTask { try? await client.history(of: app) } }
-                    var parts: [[Deployment]?] = []
-                    for await result in group { parts.append(result) }
-                    return parts
+            for start in stride(from: 0, to: ordered.count, by: 4) {
+                let batch = ordered[start..<min(start + 4, ordered.count)]
+                await withTaskGroup(of: (String, [Deployment]?).self) { group in
+                    for app in batch {
+                        group.addTask { (app.uuid, try? await client.history(of: app)) }
+                    }
+                    for await (id, result) in group {
+                        guard token == generation, !Task.isCancelled else {
+                            group.cancelAll()
+                            return
+                        }
+                        if let result {
+                            historyByApp[id] = Self.unique(result.filter { !$0.active })
+                            publishHistory()
+                        } else {
+                            failures += 1 // Keep the last successful response for this app.
+                        }
+                    }
                 }
                 guard token == generation, !Task.isCancelled else { return }
-                for result in output {
-                    if let result { accumulated.append(contentsOf: result) } else { failures += 1 }
-                }
             }
-            if failures == 0 || !accumulated.isEmpty {
-                history = Array(Self.unique(accumulated.filter { !$0.active }).prefix(25))
-            }
+            await context
+            guard token == generation, !Task.isCancelled else { return }
             historyProblem = failures == 0 ? nil : "Не удалось получить историю для \(failures) из \(apps.count) приложений."
-            lastHistoryFetch = Date()
         } catch {
             guard token == generation, !(error is CancellationError) else { return }
             historyProblem = error.localizedDescription
         }
     }
 
-    private static func environmentIndex(_ client: CoolifyClient) async -> [String: EnvironmentContext] {
-        guard let projects = try? await client.projects() else { return [:] }
+    private func refreshContext(_ client: any CoolifyServing, apps: [CoolifyApplication], generation token: Int) async {
+        guard contextExpires.map({ $0 <= Date() }) ?? true else { return }
+        guard let index = await Self.environmentIndex(client), token == generation, !Task.isCancelled else { return }
+        environmentsByID.merge(index) { _, new in new }
+        contextExpires = Date().addingTimeInterval(300)
+        updateMetadata(apps)
+    }
+
+    private func publishHistory() {
+        let active = Set(current.map(\.id))
+        history = Array(Self.unique(historyByApp.values.flatMap { $0 }.filter { !active.contains($0.id) }).prefix(25))
+    }
+
+    private func updateMetadata(_ apps: [CoolifyApplication]) {
+        var context: [String: [String]] = [:]
+        for app in apps {
+            guard let id = app.id else { continue }
+            let labels = environmentsByID[app.environmentID ?? ""]?.labels
+                ?? [app.projectName, app.environmentName].compactMap { $0 }
+            if !labels.isEmpty { context[id] = labels }
+        }
+        metadata = context
+    }
+
+    func deploymentContext(_ deployment: Deployment) -> String? {
+        let labels = metadata[deployment.applicationID ?? ""]
+            ?? [deployment.projectName, deployment.environmentName].compactMap { $0 }
+        let value = labels.joined(separator: " / ")
+        return value.isEmpty ? nil : value
+    }
+
+    private static func environmentIndex(_ client: any CoolifyServing) async -> [String: EnvironmentContext]? {
+        guard let projects = try? await client.projects() else { return nil }
         var namespace: [String: EnvironmentContext] = [:]
         for start in stride(from: 0, to: projects.count, by: 4) {
             if Task.isCancelled { break }
