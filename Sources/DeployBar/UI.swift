@@ -127,7 +127,6 @@ struct Popover: View {
                 Text(deploy.applicationName ?? "Приложение").font(.callout.weight(.semibold)).lineLimit(1)
                 let context = store.deploymentContext(deploy)
                 if let context, !context.isEmpty { Text(context).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                if let server = deploy.serverName { Text(server).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 if !running, let commit = deploy.commitMessage, !commit.isEmpty {
                     Text(commit).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
