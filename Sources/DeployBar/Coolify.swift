@@ -5,6 +5,8 @@ struct Deployment: Decodable, Identifiable, Sendable {
     let deploymentUUID: String?
     let deploymentPath: String?
     let applicationID: String?
+    let applicationUUID: String?
+    let environmentID: String?
     let applicationName: String?
     let serverName: String?
     let projectName: String?
@@ -15,6 +17,7 @@ struct Deployment: Decodable, Identifiable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, deploymentUUID = "deployment_uuid", applicationID = "application_id"
+        case applicationUUID = "application_uuid", environmentID = "environment_id"
         case applicationName = "application_name", serverName = "server_name", status
         case projectName = "project_name", environmentName = "environment_name"
         case deploymentPath = "deployment_url"
@@ -29,6 +32,8 @@ struct Deployment: Decodable, Identifiable, Sendable {
             throw DecodingError.valueNotFound(String.self, .init(codingPath: decoder.codingPath, debugDescription: "Missing deployment identifier"))
         }()
         applicationID = c.flex(.applicationID)
+        applicationUUID = c.flex(.applicationUUID)
+        environmentID = c.flex(.environmentID)
         applicationName = c.flex(.applicationName)
         serverName = c.flex(.serverName)
         projectName = c.flex(.projectName)
@@ -192,6 +197,11 @@ protocol CoolifyServing: Sendable {
     func projects() async throws -> [CoolifyProject]
     func environments(in project: CoolifyProject) async throws -> [CoolifyProject.EnvironmentEntry]
     func history(of app: CoolifyApplication) async throws -> [Deployment]
+    func projectDetails(_ project: CoolifyProject) async throws -> CoolifyProject
+}
+
+extension CoolifyServing {
+    func projectDetails(_ project: CoolifyProject) async throws -> CoolifyProject { project }
 }
 
 struct CoolifyClient: CoolifyServing {
@@ -237,6 +247,9 @@ struct CoolifyClient: CoolifyServing {
     }
     func projects() async throws -> [CoolifyProject] {
         try await get([CoolifyProject].self, segments: ["projects"])
+    }
+    func projectDetails(_ project: CoolifyProject) async throws -> CoolifyProject {
+        try await get(CoolifyProject.self, segments: ["projects", project.uuid])
     }
     func environments(in project: CoolifyProject) async throws -> [CoolifyProject.EnvironmentEntry] {
         try await get([CoolifyProject.EnvironmentEntry].self, segments: ["projects", project.uuid, "environments"])

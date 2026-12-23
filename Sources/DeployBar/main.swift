@@ -36,7 +36,7 @@ private actor PollingFixtureClient: CoolifyServing {
         }
         secondAppCalls += 1
         if secondAppCalls > 1 { throw CoolifyError.http(429) }
-        return try decode([Deployment].self, #"[{"deployment_uuid":"old-b","application_id":2,"status":"finished","created_at":"2026-12-21T07:00:00Z"}]"#)
+        return try decode([Deployment].self, #"[{"deployment_uuid":"old-b","status":"finished","created_at":"2026-12-21T07:00:00Z"}]"#)
     }
     func counts() -> (Int, Int, Int) { (currentCalls, firstAppCalls, secondAppCalls) }
 }
@@ -56,6 +56,9 @@ private func testBackgroundPolling() async throws {
     }
     precondition(store.history.contains { $0.id == "old-b" }, "History must appear progressively")
     precondition(store.metadata["1"] == ["SWARM", "development"] && store.metadata["2"] == ["SWARM", "production"])
+    if let row = store.history.first(where: { $0.id == "old-b" }) {
+        precondition(store.deploymentContext(row) == "SWARM / production")
+    } else { preconditionFailure("Missing history fixture") }
     // No menu was opened. A current refresh must continue during the slower history sweep.
     while Date() < deadline {
         let counts = await fake.counts()

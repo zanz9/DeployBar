@@ -74,7 +74,8 @@ struct Popover: View {
     }
 
     private var overview: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
                 if let problem = store.problem {
                     Label(problem, systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(.orange)
@@ -84,14 +85,7 @@ struct Popover: View {
                     Text(store.polling ? "Проверяем Coolify…" : store.problem == nil ? "Нет активных деплоев" : "Текущий статус неизвестен")
                         .font(.callout).foregroundStyle(.secondary)
                 }
-                if !store.current.isEmpty {
-                    ScrollView {
-                        VStack(spacing: 8) {
-                            ForEach(store.current) { row($0, running: true) }
-                        }
-                    }
-                    .frame(maxHeight: 145)
-                }
+                ForEach(store.current) { row($0, running: true) }
                 Divider().padding(.vertical, 3)
                 HStack {
                     Text("Последние").font(.subheadline.bold())
@@ -101,16 +95,11 @@ struct Popover: View {
                 if store.history.isEmpty && !store.loadingHistory && store.historyProblem == nil {
                     Text("Завершённых деплоев пока нет").font(.callout).foregroundStyle(.secondary)
                 }
-                if !store.history.isEmpty {
-                    ScrollView {
-                        VStack(spacing: 8) {
-                            ForEach(store.history) { row($0, running: false) }
-                        }
-                    }
-                    .frame(maxHeight: 220)
-                }
+                ForEach(store.history) { row($0, running: false) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxHeight: 430)
     }
 
     @ViewBuilder

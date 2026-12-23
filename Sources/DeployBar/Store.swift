@@ -23,6 +23,8 @@ final class DeployStore: ObservableObject {
     }
     @Published private var environmentsByID: [String: EnvironmentContext] = [:]
     @Published private var appsByID: [String: CoolifyApplication] = [:]
+    @Published private var appsByUUID: [String: CoolifyApplication] = [:]
+    private var historyAppByDeploymentID: [String: String] = [:]
     private var poller: Task<Void, Never>?
     private var historyPoller: Task<Void, Never>?
     private var client: (any CoolifyServing)?
@@ -123,13 +125,15 @@ final class DeployStore: ObservableObject {
         contextExpires = nil
         environmentsByID = [:]
         appsByID = [:]
+        appsByUUID = [:]
+        historyAppByDeploymentID = [:]
         isDemo = false
     }
 
     func dashboardURL(for deployment: Deployment) -> URL? {
         guard !isDemo, let origin else { return nil }
-        let app = deployment.applicationID.flatMap { appsByID[$0] }
-        let environment = app?.environmentID.flatMap { environmentsByID[$0] }
+        let app = application(for: deployment)
+        let environment = (app?.environmentID ?? deployment.environmentID).flatMap { environmentsByID[$0] }
         return deployment.dashboardURL(origin: origin, applicationUUID: app?.uuid,
                                        environmentUUID: environment?.environmentUUID,
                                        projectUUID: environment?.projectUUID)
@@ -163,6 +167,7 @@ final class DeployStore: ObservableObject {
             guard token == generation, !Task.isCancelled else { return }
             appsByID = Dictionary(apps.compactMap { app in app.id.map { ($0, app) } },
                                   uniquingKeysWith: { first, _ in first })
+            appsByUUID = Dictionary(apps.map { ($0.uuid, $0) }, uniquingKeysWith: { first, _ in first })
             // Project lookup runs concurrently, and existing labels are retained while refreshing.
             updateMetadata(apps)
             async let context: Void = refreshContext(client, apps: apps, generation: token)
@@ -221,6 +226,10 @@ final class DeployStore: ObservableObject {
 
     private func publishHistory() {
         let active = Set(current.map(\.id))
+        // Each history endpoint identifies its app even on servers omitting application_id.
+        historyAppByDeploymentID = Dictionary(historyByApp.flatMap { appUUID, deployments in
+            deployments.map { ($0.id, appUUID) }
+        }, uniquingKeysWith: { first, _ in first })
         history = Array(Self.unique(historyByApp.values.flatMap { $0 }.filter { !active.contains($0.id) }).prefix(25))
     }
 
@@ -235,9 +244,26 @@ final class DeployStore: ObservableObject {
         metadata = context
     }
 
+    private func application(for deployment: Deployment) -> CoolifyApplication? {
+        if let id = deployment.applicationID, let app = appsByID[id] ?? appsByUUID[id] { return app }
+        if let uuid = deployment.applicationUUID ?? historyAppByDeploymentID[deployment.id], let app = appsByUUID[uuid] { return app }
+        // A deployment URL validated against this server can also identify its app.
+        if let origin, let url = deployment.dashboardURL(origin: origin),
+           let index = url.pathComponents.lastIndex(of: "application"), url.pathComponents.indices.contains(index + 1) {
+            return appsByUUID[url.pathComponents[index + 1]]
+        }
+        // Never override an explicit but unmatched ID, or guess between duplicate names (dev/prod).
+        guard deployment.applicationID == nil, deployment.applicationUUID == nil else { return nil }
+        let matches = appsByUUID.values.filter { $0.name != nil && $0.name == deployment.applicationName }
+        return matches.count == 1 ? matches.first : nil
+    }
+
     func deploymentContext(_ deployment: Deployment) -> String? {
-        let labels = metadata[deployment.applicationID ?? ""]
-            ?? [deployment.projectName, deployment.environmentName].compactMap { $0 }
+        let app = application(for: deployment)
+        let environment = (app?.environmentID ?? deployment.environmentID).flatMap { environmentsByID[$0] }
+        let labels = environment?.labels
+            ?? metadata[deployment.applicationID ?? ""]
+            ?? [app?.projectName ?? deployment.projectName, app?.environmentName ?? deployment.environmentName].compactMap { $0 }
         let value = labels.joined(separator: " / ")
         return value.isEmpty ? nil : value
     }
@@ -252,7 +278,11 @@ final class DeployStore: ObservableObject {
                 for project in batch {
                     group.addTask {
                         if let embedded = project.environments { return (project, embedded) }
-                        return (project, (try? await client.environments(in: project)) ?? [])
+                        if let entries = try? await client.environments(in: project), !entries.isEmpty {
+                            return (project, entries)
+                        }
+                        // Older self-hosted releases can expose environments on the project detail instead.
+                        return (project, (try? await client.projectDetails(project))?.environments ?? [])
                     }
                 }
                 var values: [(CoolifyProject, [CoolifyProject.EnvironmentEntry])] = []
@@ -261,10 +291,10 @@ final class DeployStore: ObservableObject {
             }
             for (project, entries) in values {
                 for entry in entries {
-                    if let id = entry.id {
-                        namespace[id] = EnvironmentContext(projectUUID: project.uuid, environmentUUID: entry.uuid,
-                                                           labels: [project.name, entry.name].compactMap { $0 })
-                    }
+                    let context = EnvironmentContext(projectUUID: project.uuid, environmentUUID: entry.uuid,
+                                                     labels: [project.name, entry.name].compactMap { $0 })
+                    if let id = entry.id { namespace[id] = context }
+                    if let uuid = entry.uuid { namespace[uuid] = context }
                 }
             }
         }
