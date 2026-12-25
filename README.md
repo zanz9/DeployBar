@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/zanz9/DeployBar/releases/download/v0.1.6/DeployBar-0.1.6-macos-arm64.dmg"><strong>Download</strong></a>
-  · <a href="https://github.com/zanz9/DeployBar/releases/tag/v0.1.6">Release notes</a>
+  <a href="https://github.com/zanz9/DeployBar/releases/download/v0.1.7/DeployBar-0.1.7-macos-arm64.dmg"><strong>Download</strong></a>
+  · <a href="https://github.com/zanz9/DeployBar/releases/tag/v0.1.7">Release notes</a>
   · <a href="README.ru.md">Русский</a>
 </p>
 
@@ -25,6 +25,7 @@
 ## What it does
 
 - See the number of active deployments at a glance. Click the box in the menu bar for deployment status, app, project, and environment when available.
+- Right-click or Control-click the menu bar icon for Open and Quit. Only one instance can run per user.
 - See up to 25 recent completed deployments across your apps.
 - Click a deployment card with an arrow to open that deployment in your default browser.
 - Active deployments and recent history refresh independently about every 20 seconds while DeployBar is running, even with the popover closed. History loads progressively and preserves the last successful results when individual apps fail.

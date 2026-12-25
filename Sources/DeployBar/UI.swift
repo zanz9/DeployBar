@@ -1,31 +1,97 @@
 import SwiftUI
+import AppKit
+import Combine
 
-struct DeployBarApp: App {
-    @StateObject private var store: DeployStore
+/// Native status item keeps the left-click popover and exposes a real
+/// contextual menu for secondary click / Control-click.
+@MainActor
+final class MenuBarController: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    private let store: DeployStore
+    private var statusItem: NSStatusItem?
+    private let popover = NSPopover()
+    private var subscriptions = Set<AnyCancellable>()
 
-    @MainActor
-    init() {
-        let store = DeployStore()
-        _store = StateObject(wrappedValue: store)
-        if CommandLine.arguments.contains("--demo") { store.enableDemo() }
+    init(store: DeployStore) {
+        self.store = store
+        super.init()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem = item
+        guard let button = item.button else { return }
+        button.target = self
+        button.action = #selector(statusClicked(_:))
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        button.imagePosition = .imageLeading
+        button.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+
+        let hosting = NSHostingController(rootView: Popover(store: store))
+        hosting.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = hosting
+        popover.behavior = .transient
+        popover.animates = true
+        popover.delegate = self
+
+        store.$current.combineLatest(store.$problem).sink { [weak self] current, problem in
+            self?.updateStatus(count: current.count, problem: problem)
+        }.store(in: &subscriptions)
         store.start()
     }
 
-    var body: some Scene {
-        MenuBarExtra {
-            Popover(store: store)
-        } label: {
-            HStack(spacing: 4) {
-                if !store.current.isEmpty {
-                    Image(systemName: "circle.dotted").symbolEffect(.pulse)
-                    Text(store.current.count.formatted()).monospacedDigit()
-                } else {
-                    Image(systemName: store.problem == nil ? "shippingbox" : "exclamationmark.circle")
-                }
+    private func updateStatus(count: Int, problem: String?) {
+        guard let button = statusItem?.button else { return }
+        let name = count > 0 ? "circle.dotted" : problem == nil ? "shippingbox" : "exclamationmark.circle"
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+        image?.isTemplate = true
+        button.image = image
+        button.title = count > 0 ? String(count) : ""
+        button.setAccessibilityLabel(count > 0 ? "DeployBar: \(count) активных" : "DeployBar")
+        button.toolTip = "DeployBar"
+    }
+
+    @objc private func statusClicked(_ sender: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+            popover.performClose(nil)
+            let menu = NSMenu()
+            let open = NSMenuItem(title: "Открыть DeployBar", action: #selector(openPopover), keyEquivalent: "")
+            open.target = self
+            menu.addItem(open)
+            menu.addItem(.separator())
+            let quit = NSMenuItem(title: "Выйти", action: #selector(quitApp), keyEquivalent: "q")
+            quit.target = self
+            menu.addItem(quit)
+            if let event {
+                NSMenu.popUpContextMenu(menu, with: event, for: sender)
+            } else {
+                menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.minY), in: sender)
             }
-            .accessibilityLabel(store.current.isEmpty ? "DeployBar" : "DeployBar: \(store.current.count) активных")
+            return
         }
-        .menuBarExtraStyle(.window)
+        if popover.isShown { popover.performClose(nil) }
+        else { openPopover() }
+    }
+
+    @objc private func openPopover() {
+        guard let button = statusItem?.button, !popover.isShown else { return }
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        NSApp.activate(ignoringOtherApps: true)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
+    @objc private func quitApp() {
+        NSApp.terminate(nil)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        store.stop()
+        subscriptions.removeAll()
+        popover.close()
+        if let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
     }
 }
 

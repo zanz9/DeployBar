@@ -126,6 +126,18 @@ if CommandLine.arguments.contains("--self-test") {
         let env = try JSONDecoder().decode(CoolifyProject.EnvironmentEntry.self,
                                           from: Data(#"{"id":42,"uuid":"env1","name":"Production"}"#.utf8))
         precondition(env.id == "42" && env.uuid == "env1")
+        let lockDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: lockDirectory) }
+        do {
+            let held = try SingleInstanceLock.acquire(in: lockDirectory)
+            precondition(held != nil)
+            withExtendedLifetime(held) {
+                precondition((try? SingleInstanceLock.acquire(in: lockDirectory)) == nil, "A second instance must not acquire the lock")
+            }
+        }
+        let reacquired = try SingleInstanceLock.acquire(in: lockDirectory)
+        precondition(reacquired != nil, "The lock must release on exit")
+        print("PASS: single-instance lock")
         try await testBackgroundPolling()
         print("PASS: API fixtures, history, statuses, HTTPS validation and deployment dashboard links")
         exit(0)
@@ -144,4 +156,17 @@ if CommandLine.arguments.contains("--login-status") {
     }
     exit(0)
 }
-DeployBarApp.main()
+// A filesystem lock also covers direct executable launches or two copied
+// bundles racing to launch. It is held until process exit.
+guard let instance = try? SingleInstanceLock.acquire() else {
+    exit(0)
+}
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let store = DeployStore()
+if CommandLine.arguments.contains("--demo") { store.enableDemo() }
+let controller = MenuBarController(store: store)
+app.delegate = controller
+withExtendedLifetime(instance) {
+    withExtendedLifetime(controller) { app.run() }
+}
